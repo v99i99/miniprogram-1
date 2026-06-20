@@ -1,0 +1,9 @@
+{
+  "desc": "车辆 BLE 控制小程序页面索引配置",
+  "rules": [
+    {
+      "action": "allow",
+      "page": "*"
+    }
+  ]
+}

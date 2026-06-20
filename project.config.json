@@ -1,0 +1,44 @@
+{
+  "description": "车辆 BLE 控制小程序",
+  "packOptions": {
+    "ignore": [],
+    "include": []
+  },
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "newFeature": true,
+    "useIsolateContext": true,
+    "ignoreUploadUnusedFiles": true,
+    "compileHotReLoad": true,
+    "babelSetting": {
+      "ignore": [],
+      "disablePlugins": [],
+      "outputPath": ""
+    }
+  },
+  "compileType": "miniprogram",
+  "libVersion": "3.6.3",
+  "appid": "wx6c085bb6056d7601",
+  "projectname": "vehicle-ble-control",
+  "simulatorType": "wechat",
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "车辆控制",
+          "pathName": "pages/control/control",
+          "query": "",
+          "scene": null
+        }
+      ]
+    }
+  },
+  "editorSetting": {
+    "tabIndent": "auto",
+    "tabSize": 2
+  },
+  "simulatorPluginLibVersion": {}
+}

@@ -1,0 +1,425 @@
+.page {
+  min-height: 100vh;
+  padding: 28rpx;
+  box-sizing: border-box;
+  background: #000000;
+  color: #f2f2f2;
+}
+
+.section,
+.button-card {
+  background: #111111;
+  border: 1rpx solid #202020;
+  border-radius: 22rpx;
+  box-sizing: border-box;
+}
+
+.section {
+  margin-bottom: 24rpx;
+  padding: 28rpx;
+}
+
+.section-head,
+.accordion-head,
+.card-head,
+.form-row.inline,
+.field-head,
+.card-title-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20rpx;
+}
+
+.section-head {
+  margin-bottom: 22rpx;
+}
+
+.accordion-head {
+  min-height: 72rpx;
+}
+
+.accordion-body {
+  margin-top: 22rpx;
+}
+
+.accordion-mark {
+  min-width: 76rpx;
+  height: 44rpx;
+  border-radius: 999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #202a3f;
+  color: #4e82ff;
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.section-title {
+  color: #f2f2f2;
+  font-size: 32rpx;
+  font-weight: 700;
+  line-height: 44rpx;
+}
+
+.mini-section-title {
+  color: #f2f2f2;
+  font-size: 28rpx;
+  font-weight: 700;
+  line-height: 38rpx;
+}
+
+.nested-head {
+  margin: 28rpx 0 0;
+  padding-top: 24rpx;
+  border-top: 1rpx solid #242424;
+}
+
+.hint,
+.card-title,
+.distance,
+.scale {
+  color: #8f8f8f;
+}
+
+.hint {
+  margin-top: 6rpx;
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+
+.form-row {
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid #242424;
+}
+
+.form-row.last {
+  border-bottom: 0;
+}
+
+.label {
+  display: block;
+  color: #b8b8b8;
+  font-size: 26rpx;
+  line-height: 36rpx;
+}
+
+.input {
+  height: 76rpx;
+  margin-top: 12rpx;
+  padding: 0 20rpx;
+  box-sizing: border-box;
+  border: 1rpx solid #303030;
+  border-radius: 16rpx;
+  background: #171717;
+  color: #f2f2f2;
+  font-size: 28rpx;
+}
+
+.password-field {
+  position: relative;
+}
+
+.password-input {
+  padding-right: 96rpx;
+}
+
+.eye-btn {
+  position: absolute;
+  right: 8rpx;
+  top: 18rpx;
+  width: 72rpx;
+  height: 64rpx;
+  margin: 0;
+  padding: 0;
+  border-radius: 16rpx;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eye-shape {
+  width: 38rpx;
+  height: 24rpx;
+  border: 3rpx solid #8f8f8f;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.eye-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #8f8f8f;
+}
+
+.eye-btn.visible .eye-shape {
+  border-color: #4e82ff;
+}
+
+.eye-btn.visible .eye-dot {
+  background: #4e82ff;
+}
+
+.mono {
+  font-family: Consolas, Monaco, monospace;
+}
+
+.slider-row {
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid #242424;
+}
+
+.value {
+  color: #4e82ff;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.threshold-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.distance {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  line-height: 30rpx;
+}
+
+.scale {
+  display: flex;
+  justify-content: space-between;
+  font-size: 22rpx;
+}
+
+.add-btn,
+.delete-btn,
+.reset-btn,
+.save-config-btn,
+.clear-data-btn,
+.share-btn,
+.secondary-action-btn,
+.icon-preset-mini,
+.preset-card {
+  margin: 0;
+  border-radius: 16rpx;
+  line-height: 1;
+}
+
+.add-btn {
+  width: 118rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #2258c9;
+  color: #ffffff;
+  font-size: 26rpx;
+}
+
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16rpx;
+}
+
+.preset-card {
+  min-height: 116rpx;
+  padding: 18rpx;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  background: #171717;
+  border: 1rpx solid #242424;
+  text-align: left;
+}
+
+.preset-icon,
+.icon-preview {
+  width: 68rpx;
+  height: 68rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: transparent;
+}
+
+.preset-icon image,
+.icon-preview image {
+  width: 62rpx;
+  height: 62rpx;
+}
+
+.preset-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8rpx;
+}
+
+.preset-name {
+  color: #f2f2f2;
+  font-size: 28rpx;
+  font-weight: 700;
+  line-height: 34rpx;
+}
+
+.count-pill {
+  min-width: 78rpx;
+  height: 48rpx;
+  padding: 0 16rpx;
+  border-radius: 999rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #202a3f;
+  color: #4e82ff;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.button-card {
+  margin-top: 20rpx;
+  padding: 24rpx;
+}
+
+.button-card.fixed {
+  background: #151515;
+}
+
+.card-head {
+  padding-bottom: 18rpx;
+  border-bottom: 1rpx solid #242424;
+}
+
+.card-title-wrap {
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.card-title-wrap > view:last-child {
+  min-width: 0;
+}
+
+.card-title {
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+
+.card-subtitle {
+  margin-top: 4rpx;
+  color: #f2f2f2;
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 40rpx;
+}
+
+.delete-btn {
+  width: 104rpx;
+  height: 58rpx;
+  padding: 0;
+  background: #2b1717;
+  color: #ff6868;
+  font-size: 24rpx;
+}
+
+.icon-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12rpx;
+  padding: 6rpx 0 18rpx;
+}
+
+.icon-preset-mini {
+  height: 72rpx;
+  padding: 0 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6rpx;
+  background: #171717;
+  border: 1rpx solid #242424;
+  color: #b8b8b8;
+  font-size: 21rpx;
+}
+
+.icon-preset-mini image {
+  width: 42rpx;
+  height: 42rpx;
+}
+
+.icon-preset-mini.selected {
+  background: #202a3f;
+  color: #4e82ff;
+  border: 1rpx solid #4e82ff;
+}
+
+.share-actions,
+.manager-actions,
+.settings-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14rpx;
+  margin-top: 22rpx;
+}
+
+.share-btn,
+.secondary-action-btn,
+.reset-btn,
+.save-config-btn,
+.clear-data-btn {
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+}
+
+.share-btn {
+  background: #2258c9;
+  color: #ffffff;
+}
+
+.save-config-btn {
+  background: #2258c9;
+  color: #ffffff;
+}
+
+.secondary-action-btn,
+.reset-btn {
+  background: #171717;
+  color: #f2f2f2;
+  border: 1rpx solid #303030;
+}
+
+.manager-actions {
+  grid-template-columns: 1fr;
+}
+
+.action-section {
+  position: sticky;
+  bottom: 24rpx;
+  z-index: 3;
+  background: rgba(17, 17, 17, 0.96);
+  box-shadow: 0 14rpx 42rpx rgba(0, 0, 0, 0.36);
+}
+
+.settings-actions {
+  margin-top: 0;
+}
+
+.clear-data-btn {
+  background: #2b1717;
+  color: #ff6868;
+  border: 1rpx solid #633030;
+}

@@ -1,0 +1,22 @@
+{
+  "libVersion": "3.16.1",
+  "projectname": "vehicle-ble-control",
+  "setting": {
+    "urlCheck": false,
+    "compileHotReLoad": true,
+    "ignoreDevUnusedFiles": true,
+    "useIsolateContext": true
+  },
+  "condition": {
+    "miniprogram": {
+      "list": [
+        {
+          "name": "车辆控制",
+          "pathName": "pages/control/control",
+          "query": "",
+          "scene": null
+        }
+      ]
+    }
+  }
+}

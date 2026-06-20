@@ -1,0 +1,42 @@
+{
+  "entryPagePath": "pages/control/control",
+  "pages": [
+    "pages/control/control",
+    "pages/settings/settings",
+    "pages/about/about"
+  ],
+  "window": {
+    "navigationBarTitleText": "车辆控制",
+    "navigationBarBackgroundColor": "#111111",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#000000"
+  },
+  "tabBar": {
+    "color": "#8f8f8f",
+    "selectedColor": "#4e82ff",
+    "backgroundColor": "#111111",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/control/control",
+        "text": "控制",
+        "iconPath": "assets/tabbar/control.png",
+        "selectedIconPath": "assets/tabbar/control-active.png"
+      },
+      {
+        "pagePath": "pages/settings/settings",
+        "text": "设置",
+        "iconPath": "assets/tabbar/settings.png",
+        "selectedIconPath": "assets/tabbar/settings-active.png"
+      },
+      {
+        "pagePath": "pages/about/about",
+        "text": "说明",
+        "iconPath": "assets/tabbar/about.png",
+        "selectedIconPath": "assets/tabbar/about-active.png"
+      }
+    ]
+  },
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}
