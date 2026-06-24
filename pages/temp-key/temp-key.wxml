@@ -1,0 +1,33 @@
+<view class="page">
+  <view class="header">
+    <view>
+      <view class="title">{{copy.title}}</view>
+      <view class="subtitle">{{copy.deviceName}}{{vehicleName}}</view>
+      <view class="subtitle">{{copy.deviceMac}}{{deviceMac}}</view>
+    </view>
+  </view>
+
+  <view class="panel">
+    <view class="field-label">{{copy.token}}</view>
+    <textarea class="token-box" value="{{token}}" data-field="token" bindinput="updateToken" maxlength="240"></textarea>
+    <view class="expire">{{copy.expiresAt}}{{expiresText}}</view>
+  </view>
+
+  <view class="panel">
+    <view class="status">{{connected ? copy.connected : copy.disconnected}}</view>
+    <button class="connect" bindtap="connect">{{connected ? copy.disconnect : copy.connect}}</button>
+  </view>
+
+  <view class="actions">
+    <button class="action-card {{activeCommand === '开锁' ? 'is-busy' : ''}}" data-command="开锁" bindtap="sendCommand">
+      <view class="action-icon unlock {{activeCommand === '开锁' ? 'is-busy' : ''}}"><image src="/assets/icons/unlock.svg" mode="aspectFit"></image></view>
+      <text>{{activeCommand === '开锁' ? '执行中...' : '解锁'}}</text>
+    </button>
+    <button class="action-card {{activeCommand === '锁车' ? 'is-busy' : ''}}" data-command="锁车" bindtap="sendCommand">
+      <view class="action-icon lock {{activeCommand === '锁车' ? 'is-busy' : ''}}"><image src="/assets/icons/lock.svg" mode="aspectFit"></image></view>
+      <text>{{activeCommand === '锁车' ? '执行中...' : '锁车'}}</text>
+    </button>
+  </view>
+
+  <view class="log">{{commandLog}}</view>
+</view>

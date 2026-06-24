@@ -1,8 +1,13 @@
-import { getConnectionCredential } from './storage';
+import { hmacSha256Hex, randomNonce } from './crypto';
 
 const CONTROL_SERVICE_UUID = 'FFE0';
+const WRITE_CHAR_UUID = 'FFE1';
+const NOTIFY_CHAR_UUID = 'FFE2';
 const TIME_SERVICE_UUID = 'A001';
 const TIME_CHAR_UUID = 'A002';
+const CONFIG_SERVICE_UUID = 'B001';
+const DEVICE_INFO_CHAR_UUID = 'B002';
+const KEYLESS_CONFIG_CHAR_UUID = 'B003';
 const BLUETOOTH_BASE_UUID_SUFFIX = '00001000800000805F9B34FB';
 
 let adapterReady = false;
@@ -12,13 +17,16 @@ let connectedDeviceName = '';
 let activeServiceId = '';
 let activeCharacteristicId = '';
 let activeNotifyCharacteristicId = '';
+let activeAckReadCharacteristicId = '';
 let timeServiceId = '';
 let timeCharacteristicId = '';
 let statusListener = null;
+let eventListener = null;
 let connectionStateListenerReady = false;
 let notifyListenerReady = false;
 let scanSessionId = 0;
-let pendingAck = null;
+const pendingAcks = new Map();
+const pendingReads = new Map();
 
 export function onStatusChange(listener) {
   statusListener = listener;
@@ -31,6 +39,7 @@ export function onStatusChange(listener) {
       activeServiceId = '';
       activeCharacteristicId = '';
       activeNotifyCharacteristicId = '';
+      activeAckReadCharacteristicId = '';
       timeServiceId = '';
       timeCharacteristicId = '';
       rejectPendingAck(new Error('蓝牙连接已断开'));
@@ -47,6 +56,7 @@ export function getConnectionInfo() {
     serviceId: activeServiceId,
     characteristicId: activeCharacteristicId,
     notifyCharacteristicId: activeNotifyCharacteristicId,
+    ackReadCharacteristicId: activeAckReadCharacteristicId,
     timeServiceId,
     timeCharacteristicId,
   };
@@ -75,15 +85,18 @@ export function initBluetooth() {
   });
 }
 
-export function startScan({ targetName = '', targetDeviceMac = '', onFound } = {}) {
+export function startScan({ targetName = '', targetDeviceMac = '', serviceUuid = '', onFound } = {}) {
   scanSessionId += 1;
   const currentScanSessionId = scanSessionId;
   const expectedName = `${targetName || ''}`.trim();
+  const expectedRawAddress = `${targetDeviceMac || ''}`.trim();
   const expectedAddress = normalizeAddress(targetDeviceMac);
+  const expectedServiceUuid = normalizeUuid(serviceUuid);
   return initBluetooth()
     .then(() => callWx('startBluetoothDevicesDiscovery', {
       allowDuplicatesKey: true,
       interval: 500,
+      services: expectedServiceUuid ? [serviceUuid] : undefined,
     }))
     .then(() => {
       wx.onBluetoothDeviceFound((res) => {
@@ -94,8 +107,10 @@ export function startScan({ targetName = '', targetDeviceMac = '', onFound } = {
         devices.forEach((device) => {
           const displayName = device.name || device.localName || '';
           const nameMatched = !expectedName || displayName.indexOf(expectedName) !== -1;
-          const addressMatched = !expectedAddress || normalizeAddress(device.deviceId) === expectedAddress;
-          if (nameMatched && addressMatched) {
+          const addressMatched = !expectedRawAddress || device.deviceId === expectedRawAddress || normalizeAddress(device.deviceId) === expectedAddress;
+          const services = (device.advertisServiceUUIDs || device.advertisServiceUuids || []).map(normalizeUuid);
+          const serviceMatched = !expectedServiceUuid || !services.length || services.some((uuid) => uuidMatches(uuid, expectedServiceUuid));
+          if (nameMatched && addressMatched && serviceMatched) {
             onFound && onFound(device);
           }
         });
@@ -118,8 +133,8 @@ export function stopScan() {
 export function connectDevice(device, settings = {}) {
   const deviceId = typeof device === 'string' ? device : device.deviceId;
   const deviceName = typeof device === 'string'
-    ? settings.targetDeviceName
-    : (device.name || device.localName || settings.targetDeviceName || '智慧钥匙设备');
+    ? (settings.vehicleName || settings.targetDeviceName)
+    : (device.name || device.localName || settings.vehicleName || settings.targetDeviceName || '智慧钥匙设备');
 
   if (!deviceId) {
     return Promise.reject(new Error('缺少设备 ID'));
@@ -128,6 +143,10 @@ export function connectDevice(device, settings = {}) {
   return initBluetooth()
     .then(() => stopScan())
     .then(() => callWx('createBLEConnection', { deviceId, timeout: 10000 }))
+    .catch((error) => {
+      if (`${error && error.message || error}`.toLowerCase().indexOf('already connect') >= 0) return true;
+      throw error;
+    })
     .then(() => requestBleMtu(deviceId))
     .then(() => {
       connectedDeviceId = deviceId;
@@ -140,6 +159,7 @@ export function connectDevice(device, settings = {}) {
       activeServiceId = target.serviceId;
       activeCharacteristicId = target.characteristicId;
       activeNotifyCharacteristicId = target.notifyEnabled ? target.notifyCharacteristicId : '';
+      activeAckReadCharacteristicId = target.ackReadCharacteristicId || target.notifyCharacteristicId || '';
       return resolveTimeCharacteristic(deviceId)
         .then((timeTarget) => {
           timeServiceId = timeTarget.serviceId;
@@ -153,7 +173,7 @@ export function connectDevice(device, settings = {}) {
     })
     .then(() => {
       notifyStatus(true);
-      return getConnectionInfo();
+      return syncDeviceTime(Date.now()).catch(() => false).then(() => getConnectionInfo());
     });
 }
 
@@ -168,6 +188,7 @@ export function disconnectDevice() {
       activeServiceId = '';
       activeCharacteristicId = '';
       activeNotifyCharacteristicId = '';
+      activeAckReadCharacteristicId = '';
       timeServiceId = '';
       timeCharacteristicId = '';
       rejectPendingAck(new Error('蓝牙连接已断开'));
@@ -175,25 +196,42 @@ export function disconnectDevice() {
     });
 }
 
-export function sendCommand(command, settings = {}, options = {}) {
-  if (!connectedDeviceId) {
-    return Promise.reject(new Error('请先连接智慧钥匙设备'));
-  }
-
-  const credential = getConnectionCredential(settings);
-  const payload = credential.password && !isHexCommand(command)
-    ? createCredentialPayload(credential, command)
-    : `${command}`;
-
-  return writePayload(payload, settings, options);
-}
-
-export function sendAdminCommand(command, settings = {}) {
+export function sendAdminCommand(command, settings = {}, options = {}) {
   const adminPassword = `${settings.password || ''}`.trim();
   if (!adminPassword) {
     return Promise.reject(new Error('请先配置管理员密码'));
   }
-  return writePayload(`A|${adminPassword}|${command}`, settings);
+  const commandText = formatCommandPayload(command);
+  const ackCommandName = normalizeCommandName(command);
+  const reqId = createRequestId(ackCommandName);
+  return writePayload(`A|${reqId}|${commandText}|${adminPassword}`, settings, Object.assign({}, options, { reqId, commandName: ackCommandName }));
+}
+
+export function onBleEvent(listener) {
+  eventListener = listener;
+}
+
+export function sendTemporaryCommand(token, command, settings = {}, options = {}) {
+  const text = `${token || ''}`.trim();
+  if (!text) return Promise.reject(new Error('请先输入临时密钥'));
+  const commandText = formatCommandPayload(command);
+  const ackCommandName = normalizeCommandName(command);
+  const reqId = createRequestId(ackCommandName);
+  return writePayload(`U|${reqId}|${text}|${commandText}`, settings, Object.assign({}, options, { reqId, commandName: ackCommandName }));
+}
+
+export function createTemporaryToken(settings = {}, hours = 6) {
+  const adminPassword = `${settings.password || ''}`.trim();
+  if (!adminPassword) return null;
+  const expiresAt = Date.now() + Math.max(1, Number(hours) || 6) * 60 * 60 * 1000;
+  const nonce = randomNonce(8);
+  const body = `temp|v1|${expiresAt}|${nonce}|开锁,锁车`;
+  const signature = hmacSha256Hex(adminPassword, body).slice(0, 16);
+  return {
+    token: `TK1.${expiresAt}.${nonce}.${signature}`,
+    expiresAt,
+    permissions: ['开锁', '锁车'],
+  };
 }
 
 function requestBleMtu(deviceId) {
@@ -215,20 +253,28 @@ function writePayload(payload, settings = {}, options = {}) {
     return Promise.reject(new Error('未找到可写 BLE 特征值'));
   }
 
-  const commandName = extractCommandName(payload);
-  const shouldWaitAck = options.waitAck !== false && Boolean(activeNotifyCharacteristicId) && !isHexCommand(payload);
-  if (shouldWaitAck && pendingAck) {
-    return Promise.reject(new Error('上一条指令还在等待设备确认'));
+  const commandName = options.commandName || extractCommandName(payload);
+  const reqId = options.reqId || '';
+  const shouldWaitAck = options.waitAck !== false && !isHexCommand(payload);
+  console.log('[BLE][TX]', payload);
+  if (shouldWaitAck && !activeNotifyCharacteristicId && !activeAckReadCharacteristicId) {
+    return Promise.reject(new Error('未找到智慧钥匙确认回包特征 FFE2/FFE1'));
   }
-  const ackPromise = shouldWaitAck
-    ? waitForAck(commandName, getAckTimeout(commandName))
-    : Promise.resolve({
+  if (shouldWaitAck && reqId && pendingAcks.has(reqId)) {
+    return Promise.reject(new Error('上一条同标识指令还在等待设备确认'));
+  }
+  let ackPromise = Promise.resolve({
       ok: true,
       type: 'WRITE_ONLY',
       command: commandName,
       message: '设备未提供回调，仅确认写入成功',
       raw: '',
     });
+  if (shouldWaitAck && activeNotifyCharacteristicId) {
+    ackPromise = waitForAck(reqId, commandName, getAckTimeout(commandName), options.onProgress);
+  } else if (shouldWaitAck) {
+    ackPromise = delay(250).then(() => readAckFallback(reqId, commandName));
+  }
 
   return callWx('writeBLECharacteristicValue', {
     deviceId: connectedDeviceId,
@@ -236,19 +282,13 @@ function writePayload(payload, settings = {}, options = {}) {
     characteristicId,
     value: commandToArrayBuffer(payload),
   })
-    .then(() => ackPromise)
+    .then(() => ackPromise.catch((error) => readAckFallback(reqId, commandName).catch(() => {
+      throw error;
+    })))
     .catch((error) => {
-      if (shouldWaitAck) clearPendingAck();
+      if (shouldWaitAck && reqId) clearPendingAck(reqId);
       throw error;
     });
-}
-
-export function createCredentialPayload(credential, command) {
-  const password = `${credential.password || ''}`.trim();
-  const rawCommand = `${command || ''}`.trim();
-  const normalizedCommand = normalizeCommandName(rawCommand);
-  const role = credential.mode === 'admin' ? 'A' : 'U';
-  return `${role}|${password}|${rawCommand || normalizedCommand}`;
 }
 
 export function commandToArrayBuffer(command) {
@@ -300,15 +340,93 @@ export function syncDeviceTime(epochMs = Date.now()) {
   }).then(() => true);
 }
 
+export function readDeviceInfo(deviceId = connectedDeviceId) {
+  return readCharacteristicText(deviceId, CONFIG_SERVICE_UUID, DEVICE_INFO_CHAR_UUID).then((text) => {
+    const parts = `${text || ''}`.split('|');
+    const type = `${parts[0] || ''}`.toUpperCase();
+    return {
+      raw: text,
+      type,
+      deviceName: parts[1] || '',
+      adminConfigured: `${parts[2] || ''}`.toUpperCase() === 'ADMIN',
+      firmwareVersion: parts[3] || '',
+      hardwareModel: parts[4] || '',
+      buildStamp: parts[5] || '',
+    };
+  });
+}
+
+export function readKeylessConfig(deviceId = connectedDeviceId) {
+  return readCharacteristicText(deviceId, CONFIG_SERVICE_UUID, KEYLESS_CONFIG_CHAR_UUID).then((text) => {
+    const parts = `${text || ''}`.split('|');
+    return {
+      raw: text,
+      enabled: parts[0] === '1',
+      autoLockEnabled: parts[1] === '1',
+      powerOffEnabled: parts[2] === '1',
+      rssiThreshold: Number(parts[3]),
+    };
+  });
+}
+
+function readCharacteristicText(deviceId, serviceUuid, charUuid) {
+  if (!connectedDeviceId) {
+    return Promise.reject(new Error('请先连接智慧钥匙设备'));
+  }
+  const targetDeviceId = deviceId || connectedDeviceId;
+  return resolveReadableCharacteristic(targetDeviceId, serviceUuid, charUuid)
+    .then((target) => {
+      const valuePromise = waitForReadValue(targetDeviceId, target.characteristicId);
+      return callWx('readBLECharacteristicValue', {
+        deviceId: targetDeviceId,
+        serviceId: target.serviceId,
+        characteristicId: target.characteristicId,
+      }).then(() => valuePromise);
+    });
+}
+
 function resolveWritableCharacteristic(deviceId) {
   return callWx('getBLEDeviceServices', { deviceId })
     .then((res) => {
       const services = (res.services || []).filter((service) => service.isPrimary);
-      const controlServices = services.filter((service) => uuidMatches(service.uuid, CONTROL_SERVICE_UUID));
-      const fallbackServices = services.filter((service) => (
-        !uuidMatches(service.uuid, CONTROL_SERVICE_UUID) && !uuidMatches(service.uuid, TIME_SERVICE_UUID)
-      ));
-      return findWritableCharacteristic(deviceId, controlServices.concat(fallbackServices));
+      const controlService = services.find((service) => uuidMatches(service.uuid, CONTROL_SERVICE_UUID));
+      if (!controlService) {
+        return Promise.reject(new Error('未找到智慧钥匙控制服务 FFE0'));
+      }
+      return callWx('getBLEDeviceCharacteristics', {
+        deviceId,
+        serviceId: controlService.uuid,
+      }).then((charRes) => {
+        const characteristics = charRes.characteristics || [];
+        const writeCharacteristic = characteristics.find((item) => {
+          const props = item.properties || {};
+          return uuidMatches(item.uuid, WRITE_CHAR_UUID) && (props.write || props.writeNoResponse);
+        });
+        if (!writeCharacteristic) {
+          return Promise.reject(new Error('未找到智慧钥匙写入特征 FFE1'));
+        }
+        const notifyCharacteristic = characteristics.find((item) => {
+          const props = item.properties || {};
+          return uuidMatches(item.uuid, NOTIFY_CHAR_UUID) && (props.notify || props.indicate);
+        }) || characteristics.find((item) => {
+          const props = item.properties || {};
+          return uuidMatches(item.uuid, WRITE_CHAR_UUID) && (props.notify || props.indicate);
+        });
+        const ackReadCharacteristic = characteristics.find((item) => (
+          uuidMatches(item.uuid, NOTIFY_CHAR_UUID) && ((item.properties || {}).read)
+        )) || characteristics.find((item) => (
+          uuidMatches(item.uuid, WRITE_CHAR_UUID) && ((item.properties || {}).read)
+        )) || notifyCharacteristic;
+        if (!notifyCharacteristic && !ackReadCharacteristic) {
+          return Promise.reject(new Error('未找到智慧钥匙确认回包特征 FFE2/FFE1'));
+        }
+        return {
+          serviceId: controlService.uuid,
+          characteristicId: writeCharacteristic.uuid,
+          notifyCharacteristicId: notifyCharacteristic ? notifyCharacteristic.uuid : '',
+          ackReadCharacteristicId: ackReadCharacteristic ? ackReadCharacteristic.uuid : '',
+        };
+      });
     });
 }
 
@@ -334,33 +452,40 @@ function resolveTimeCharacteristic(deviceId) {
     });
 }
 
-function findWritableCharacteristic(deviceId, services) {
-  let chain = Promise.reject(new Error('未找到可写 BLE 服务'));
-  services.forEach((service) => {
-    chain = chain.catch(() => callWx('getBLEDeviceCharacteristics', {
-      deviceId,
-      serviceId: service.uuid,
-    }).then((res) => {
-      const characteristics = res.characteristics || [];
-      const writeCharacteristic = characteristics.find((item) => {
-        const props = item.properties || {};
-        return props.write || props.writeNoResponse;
-      });
-      if (!writeCharacteristic) {
-        return Promise.reject(new Error('当前服务无可写特征值'));
-      }
-      const notifyCharacteristic = characteristics.find((item) => {
-        const props = item.properties || {};
-        return props.notify || props.indicate;
-      });
-      return {
+function resolveReadableCharacteristic(deviceId, serviceUuid, charUuid) {
+  return callWx('getBLEDeviceServices', { deviceId })
+    .then((res) => {
+      const service = (res.services || []).find((item) => uuidMatches(item.uuid, serviceUuid));
+      if (!service) return Promise.reject(new Error('未找到智慧钥匙配置 BLE 服务'));
+      return callWx('getBLEDeviceCharacteristics', {
+        deviceId,
         serviceId: service.uuid,
-        characteristicId: writeCharacteristic.uuid,
-        notifyCharacteristicId: notifyCharacteristic ? notifyCharacteristic.uuid : '',
-      };
-    }));
+      }).then((charRes) => {
+        const characteristic = (charRes.characteristics || []).find((item) => uuidMatches(item.uuid, charUuid));
+        if (!characteristic) return Promise.reject(new Error('未找到智慧钥匙配置 BLE 特征值'));
+        return {
+          serviceId: service.uuid,
+          characteristicId: characteristic.uuid,
+        };
+      });
+    });
+}
+
+function waitForReadValue(deviceId, characteristicId) {
+  return new Promise((resolve, reject) => {
+    const key = createReadKey(deviceId, characteristicId);
+    const previous = pendingReads.get(key);
+    if (previous) {
+      clearTimeout(previous.timer);
+      previous.reject(new Error('上一条读取请求已被新请求覆盖'));
+      pendingReads.delete(key);
+    }
+    const timer = setTimeout(() => {
+      pendingReads.delete(key);
+      reject(new Error('读取智慧钥匙配置超时'));
+    }, 3000);
+    pendingReads.set(key, { resolve, reject, timer });
   });
-  return chain;
 }
 
 function enableNotifyIfPresent(deviceId, target) {
@@ -378,54 +503,123 @@ function enableNotifyIfPresent(deviceId, target) {
     .catch(() => Object.assign({}, target, { notifyEnabled: false }));
 }
 
-function waitForAck(command, timeoutMs) {
-  if (pendingAck) {
-    return Promise.reject(new Error('上一条指令还在等待设备确认'));
+function waitForAck(reqId, command, timeoutMs, onProgress) {
+  if (!reqId) {
+    return Promise.reject(new Error('缺少请求标识'));
+  }
+  if (pendingAcks.has(reqId)) {
+    return Promise.reject(new Error('上一条同标识指令还在等待设备确认'));
   }
 
   return new Promise((resolve, reject) => {
-    pendingAck = {
+    const entry = {
+      reqId,
       command: normalizeAckCommand(command),
       resolve,
       reject,
+      onProgress,
       timer: setTimeout(() => {
-        const waitingCommand = pendingAck ? pendingAck.command : command;
-        pendingAck = null;
-        reject(new Error(`${waitingCommand || '指令'} 未收到设备确认`));
+        pendingAcks.delete(reqId);
+        console.warn('[BLE][ACK_TIMEOUT]', reqId, command);
+        reject(new Error(`${command || '指令'} 未收到设备确认`));
       }, timeoutMs),
     };
+    console.log('[BLE][ACK_WAIT]', reqId, command);
+    pendingAcks.set(reqId, entry);
   });
 }
 
-function rejectPendingAck(error) {
-  if (!pendingAck) return;
-  clearTimeout(pendingAck.timer);
-  const reject = pendingAck.reject;
-  pendingAck = null;
-  reject(error);
+function readAckFallback(reqId, command) {
+  if (!connectedDeviceId || !activeServiceId || !activeAckReadCharacteristicId) {
+    return Promise.reject(new Error('无法读取智慧钥匙确认回包'));
+  }
+  return readCharacteristicDirect(connectedDeviceId, activeServiceId, activeAckReadCharacteristicId)
+    .then((text) => {
+      console.warn('[BLE][ACK_FALLBACK]', reqId, command, text);
+      const ack = parseAck(text);
+      if (reqId && ack.reqId && ack.reqId !== reqId) {
+        throw new Error('读到的智慧钥匙确认回包不匹配');
+      }
+      const expected = normalizeAckCommand(command);
+      const current = normalizeAckCommand(ack.command);
+      if (expected && current && expected !== current && current !== 'UNKNOWN') {
+        throw new Error('读到的智慧钥匙确认回包不匹配');
+      }
+      if (ack.ok) return ack;
+      throw new Error(formatAckError(ack.message) || `${ack.command || '指令'} 执行失败`);
+    });
 }
 
-function clearPendingAck() {
-  if (!pendingAck) return;
-  clearTimeout(pendingAck.timer);
-  pendingAck = null;
+function readCharacteristicDirect(deviceId, serviceId, characteristicId) {
+  const valuePromise = waitForReadValue(deviceId, characteristicId);
+  return callWx('readBLECharacteristicValue', {
+    deviceId,
+    serviceId,
+    characteristicId,
+  }).then(() => valuePromise);
+}
+
+function rejectPendingAck(error, reqId = '') {
+  if (reqId) {
+    const entry = pendingAcks.get(reqId);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    pendingAcks.delete(reqId);
+    entry.reject(error);
+    return;
+  }
+  pendingAcks.forEach((entry, key) => {
+    clearTimeout(entry.timer);
+    entry.reject(error);
+    pendingAcks.delete(key);
+  });
+}
+
+function clearPendingAck(reqId) {
+  if (!reqId) return;
+  const entry = pendingAcks.get(reqId);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pendingAcks.delete(reqId);
 }
 
 function resolvePendingAck(ack) {
-  if (!pendingAck) return;
-  const expected = pendingAck.command;
+  if (!ack.reqId) return;
+  const entry = pendingAcks.get(ack.reqId);
+  if (!entry) return;
+  const expected = entry.command;
   const current = normalizeAckCommand(ack.command);
   if (expected && current && expected !== current && current !== 'UNKNOWN') return;
-  clearTimeout(pendingAck.timer);
-  const resolve = pendingAck.resolve;
-  const reject = pendingAck.reject;
-  pendingAck = null;
-
-  if (ack.ok) {
-    resolve(ack);
+  if (ack.type === 'ACK' || ack.type === 'PROGRESS') {
+    if (typeof entry.onProgress === 'function') entry.onProgress(ack);
     return;
   }
-  reject(new Error(formatAckError(ack.message) || `${ack.command || '指令'} 执行失败`));
+  clearTimeout(entry.timer);
+  pendingAcks.delete(ack.reqId);
+
+  if (ack.ok) {
+    entry.resolve(ack);
+    return;
+  }
+  entry.reject(new Error(formatAckError(ack.message) || `${ack.command || '指令'} 执行失败`));
+}
+
+function createRequestId(command) {
+  const head = normalizeAckCommand(command).slice(0, 2) || 'CMD';
+  return `${head}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+}
+
+function arrayBufferToHex(buffer) {
+  return Array.prototype.map.call(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function createReadKey(deviceId, characteristicId) {
+  return `${(deviceId || '').toUpperCase()}::${normalizeUuid(characteristicId)}`;
+}
+
+function looksLikeAck(text) {
+  const head = `${text || ''}`.split('|')[0].toUpperCase();
+  return ['ACK', 'OK', 'ERR', 'DONE', 'PROGRESS', 'EVT'].indexOf(head) >= 0;
 }
 
 function ensureNotifyListener() {
@@ -434,19 +628,46 @@ function ensureNotifyListener() {
   wx.onBLECharacteristicValueChange((res) => {
     if (res.deviceId && connectedDeviceId && res.deviceId !== connectedDeviceId) return;
     const text = arrayBufferToString(res.value).trim();
+    const readKey = createReadKey(res.deviceId || connectedDeviceId, res.characteristicId);
+    console.log('[BLE][RX]', res.characteristicId, text);
+    const readEntry = pendingReads.get(readKey);
+    if (readEntry) {
+      clearTimeout(readEntry.timer);
+      pendingReads.delete(readKey);
+      readEntry.resolve(text);
+    }
     if (!text) return;
-    resolvePendingAck(parseAck(text));
+    if (looksLikeAck(text)) {
+      const parsed = parseAck(text);
+      if (parsed.type === 'EVT') {
+        eventListener && eventListener(parsed);
+      } else {
+        resolvePendingAck(parsed);
+      }
+    }
   });
 }
 
 function parseAck(text) {
   const parts = `${text || ''}`.split('|');
   const type = `${parts[0] || ''}`.toUpperCase();
-  const command = normalizeAckCommand(parts[1] || '');
-  const message = normalizeAckMessage(parts.slice(2).join('|') || text);
+  if (type === 'EVT') {
+    return {
+      ok: false,
+      type,
+      reqId: `${parts[1] || ''}`.trim(),
+      command: normalizeAckCommand(parts[1] || ''),
+      message: normalizeAckMessage(parts.slice(2).join('|') || ''),
+      raw: text,
+    };
+  }
+  const reqId = `${parts[1] || ''}`.trim();
+  const command = normalizeAckCommand(parts[2] || '');
+  const message = normalizeAckMessage(parts.slice(3).join('|') || text);
   return {
     ok: type === 'OK' || type === 'DONE',
     type,
+    reqId,
     command,
     message,
     raw: text,
@@ -457,30 +678,29 @@ function formatAckError(message) {
   const text = `${message || ''}`.toUpperCase();
   const messages = {
     ADMIN_AUTH_FAILED: '管理员密码不对',
-    AUTH_MISMATCH: '动态授权码不匹配，请确认管理员密码一致并重新生成',
-    AUTH_FORMAT: '授权码格式不正确',
-    TIME_NOSYNC: 'ESP32 时间未同步，请重新连接后再试',
-    AUTH_UNKNOWN: '临时授权码未写入设备或已被清除',
+    AUTH_MISMATCH: '授权不匹配，请重新操作',
+    AUTH_FORMAT: '授权格式不正确',
+    TIME_NOSYNC: '智慧钥匙时间未同步，请重新连接后再试',
+    AUTH_UNKNOWN: '授权无效',
     ADMIN: '需要管理员密码',
-    UNKNOWN: 'ESP32 不支持这个指令',
+    UNKNOWN: '智慧钥匙不支持这个指令',
     Q: '指令已排队',
     LIVE: '设备在线',
     AP_ON: '已开启 WiFi AP 调试，请连接 SmartKey-Config，密码 12345678，访问 http://192.168.4.1',
-    AUTH_SIGNATURE: '授权码签名不匹配，请检查小程序设备编号和 deviceSecret 是否与 ESP32 网页一致，并重新生成授权码',
-    AUTH_DEVICE_SECRET: 'ESP32 未配置有效 deviceSecret',
-    AUTH_TOKEN_FORMAT: '授权码格式不正确',
-    AUTH_TOKEN_TIME: '授权码时间字段无效',
-    AUTH_TIME_NOT_SYNCED: 'ESP32 时间未同步，请重新连接后再试',
-    AUTH_EXPIRED: '授权码已过期',
-    AUTH_LOCAL_FORMAT: '临时授权码格式不正确',
-    AUTH_LOCAL_UNKNOWN: '临时授权码未写入设备或已被清除',
-    AUTH_LOCAL_EXPIRED: '临时授权码已过期',
-    AUTH_DYNAMIC_FORMAT: '动态授权码必须是 6 位数字',
-    AUTH_DYNAMIC_MISMATCH: '动态授权码不匹配，请确认管理员密码一致并重新生成',
-    BAD_CODE: '临时授权码格式不正确',
+    AUTH_SIGNATURE: '授权签名不匹配',
+    AUTH_TOKEN_FORMAT: '授权格式不正确',
+    AUTH_TOKEN_TIME: '授权时间字段无效',
+    AUTH_TIME_NOT_SYNCED: '智慧钥匙时间未同步，请重新连接后再试',
+    AUTH_EXPIRED: '授权已过期',
+    AUTH_LOCAL_FORMAT: '本地授权格式不正确',
+    AUTH_LOCAL_UNKNOWN: '本地授权无效',
+    AUTH_LOCAL_EXPIRED: '本地授权已过期',
+    AUTH_DYNAMIC_FORMAT: '授权格式不正确',
+    AUTH_DYNAMIC_MISMATCH: '授权不匹配，请重新操作',
+    BAD_CODE: '授权格式不正确',
     TIME_BACKWARD: '设备时间回退被拒绝',
     BAD_PAYLOAD: '蓝牙指令格式错误',
-    UNKNOWN_COMMAND: 'ESP32 不支持这个指令',
+    UNKNOWN_COMMAND: '智慧钥匙不支持这个指令',
     BAD_GPIO: 'GPIO 配置无效',
     QUEUE_FULL: '设备指令队列已满',
   };
@@ -490,14 +710,25 @@ function formatAckError(message) {
 function extractCommandName(payload) {
   const text = `${payload || ''}`.trim();
   const parts = text.split('|');
-  const command = parts.length >= 3 && /^(A|U)$/i.test(parts[0])
-    ? parts.slice(2).join('|')
+  if (/^A$/i.test(parts[0]) && parts.length >= 4) return normalizeAckCommand(parts[2]);
+  if (/^U$/i.test(parts[0]) && parts.length >= 4) return normalizeAckCommand(parts.slice(3).join('|'));
+  if (parts.length >= 8 && /^C$/i.test(parts[0])) {
+    return normalizeAckCommand(parts[3]);
+  }
+  const command = parts.length >= 4 && /^(A|U)$/i.test(parts[0])
+    ? (/^A$/i.test(parts[0]) ? parts.slice(2, 3).join('|') : parts.slice(3).join('|'))
     : (parts.length >= 2 ? parts.slice(1).join('|') : text);
   const colon = command.indexOf(':');
   return normalizeAckCommand(`${colon >= 0 ? command.slice(0, colon) : command}`.trim());
 }
 
 function normalizeCommandName(command) {
+  const text = `${command || ''}`.trim();
+  const colon = text.indexOf(':');
+  return normalizeAckCommand(colon >= 0 ? text.slice(0, colon) : text);
+}
+
+function formatCommandPayload(command) {
   const text = `${command || ''}`.trim();
   const colon = text.indexOf(':');
   const head = normalizeAckCommand(colon >= 0 ? text.slice(0, colon) : text);
@@ -509,6 +740,8 @@ function normalizeAckMessage(message) {
   const upper = text.toUpperCase();
   const messages = {
     OK: 'OK',
+    RECEIVED: 'RECEIVED',
+    RUNNING: 'RUNNING',
     Q: 'QUEUED',
     已接收: '已接收',
     LIVE: 'ALIVE',
@@ -535,6 +768,10 @@ function normalizeAckMessage(message) {
     ADMIN_AUTH_FAILED: 'ADMIN_AUTH_FAILED',
     ADMIN: 'ADMIN',
     UNKNOWN: 'UNKNOWN',
+    CLOUD_AUTH: 'CLOUD_AUTH',
+    CLOUD_EXPIRED: 'CLOUD_EXPIRED',
+    CLOUD_DEVICE: 'CLOUD_DEVICE',
+    CLOUD_SIGNATURE: 'CLOUD_SIGNATURE',
   };
   return messages[upper] || text;
 }
@@ -544,78 +781,96 @@ function normalizeAckCommand(command) {
   const upper = raw.toUpperCase();
   const compact = upper.replace(/[\s_-]/g, '');
   const aliases = {
-    U: 'UNLOCK',
-    UNLOCK: 'UNLOCK',
-    解锁: 'UNLOCK',
-    L: 'LOCK',
-    LOCK: 'LOCK',
-    锁车: 'LOCK',
-    T: 'TRUNK_OPEN',
-    TRUNK: 'TRUNK_OPEN',
-    TRUNKOPEN: 'TRUNK_OPEN',
-    后备箱: 'TRUNK_OPEN',
-    开后备箱: 'TRUNK_OPEN',
-    O: 'WINDOW_OPEN',
-    WINDOWOPEN: 'WINDOW_OPEN',
-    WIDOWOPEN: 'WINDOW_OPEN',
-    WINOPEN: 'WINDOW_OPEN',
-    开窗: 'WINDOW_OPEN',
-    C: 'WINDOW_CLOSE',
-    WINDOWCLOSE: 'WINDOW_CLOSE',
-    WINCLOSE: 'WINDOW_CLOSE',
-    关窗: 'WINDOW_CLOSE',
-    F: 'FIND_CAR',
-    FINDCAR: 'FIND_CAR',
-    LOCATE: 'FIND_CAR',
-    寻车: 'FIND_CAR',
-    E: 'ENGINE_START',
-    ENGINESTART: 'ENGINE_START',
-    START: 'ENGINE_START',
-    一键启动: 'ENGINE_START',
-    启动: 'ENGINE_START',
-    H: 'HORN',
-    HORN: 'HORN',
-    鸣笛: 'HORN',
-    喇叭: 'HORN',
+    无感解锁解锁: '无感解锁解锁',
+    KEYLESSUNLOCK: '无感解锁解锁',
+    无感解锁锁车: '无感解锁锁车',
+    KEYLESSLOCK: '无感解锁锁车',
+    U: '开锁',
+    UNLOCK: '开锁',
+    开锁: '开锁',
+    解锁: '开锁',
+    解锁车辆: '开锁',
+    L: '锁车',
+    LOCK: '锁车',
+    锁车: '锁车',
+    锁定车辆: '锁车',
+    T: '开后备箱',
+    TRUNK: '开后备箱',
+    TRUNKOPEN: '开后备箱',
+    后备箱: '开后备箱',
+    开后备箱: '开后备箱',
+    O: '开窗',
+    WINDOWOPEN: '开窗',
+    WIDOWOPEN: '开窗',
+    WINOPEN: '开窗',
+    开窗: '开窗',
+    C: '关窗',
+    WINDOWCLOSE: '关窗',
+    WINCLOSE: '关窗',
+    关窗: '关窗',
+    关窗户: '关窗',
+    F: '寻车',
+    FINDCAR: '寻车',
+    LOCATE: '寻车',
+    寻车: '寻车',
+    E: '一键启动',
+    ENGINESTART: '一键启动',
+    START: '一键启动',
+    一键启动: '一键启动',
+    启动: '一键启动',
+    H: '鸣笛',
+    HORN: '鸣笛',
+    鸣笛: '鸣笛',
+    喇叭: '鸣笛',
     P: 'PING',
     PING: 'PING',
     PRESENCE: 'PING',
     心跳: 'PING',
-    D: 'DEBUG',
-    DEBUG: 'DEBUG',
-    DEBUGAPON: 'DEBUG',
-    调试: 'DEBUG',
+    D: 'DEBUG_ON',
+    DEBUG: 'DEBUG_ON',
+    DEBUGON: 'DEBUG_ON',
+    DEBUG_ON: 'DEBUG_ON',
+    DEBUGAPON: 'DEBUG_ON',
+    调试: 'DEBUG_ON',
+    开启调试: 'DEBUG_ON',
+    DEBUGOFF: 'DEBUG_OFF',
+    DEBUG_OFF: 'DEBUG_OFF',
+    关闭调试: 'DEBUG_OFF',
     A: 'CONFIG_AWAY',
     CONFIGAWAY: 'CONFIG_AWAY',
+    CONFIG_AWAY: 'CONFIG_AWAY',
     AWAY: 'CONFIG_AWAY',
     离车锁车: 'CONFIG_AWAY',
+    K: 'CONFIG_KEYLESS',
+    KEYLESS: 'CONFIG_KEYLESS',
+    CONFIGKEYLESS: 'CONFIG_KEYLESS',
+    CONFIG_KEYLESS: 'CONFIG_KEYLESS',
+    无感解锁: 'CONFIG_KEYLESS',
     时间同步: 'TIME_SYNC',
-    临时授权: 'GRANT',
-    删除授权: 'REVOKE',
-    清空授权: 'CLEAR_GRANTS',
     恢复默认动作: 'RESET_ACTIONS',
     重启: 'REBOOT',
-    关闭调试: 'DEBUG_AP_OFF',
   };
   return aliases[raw] || aliases[compact] || upper;
 }
 
 function isActionCommand(command) {
   return [
-    'UNLOCK',
-    'LOCK',
-    'TRUNK_OPEN',
-    'WINDOW_OPEN',
-    'WINDOW_CLOSE',
-    'FIND_CAR',
-    'ENGINE_START',
-    'HORN',
+    '无感解锁解锁',
+    '无感解锁锁车',
+    '开锁',
+    '锁车',
+    '开后备箱',
+    '开窗',
+    '关窗',
+    '寻车',
+    '一键启动',
+    '鸣笛',
   ].indexOf(command) >= 0;
 }
 
 function getAckTimeout(command) {
-  const name = `${command || ''}`.toUpperCase();
-  if (name === 'WINDOW_OPEN' || name === 'WINDOW_CLOSE') return 12000;
+  const name = normalizeAckCommand(command);
+  if (name === '开窗' || name === '关窗') return 12000;
   return 5000;
 }
 
@@ -638,6 +893,10 @@ function callWx(name, options = {}) {
       },
     }));
   });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function normalizeDevice(device) {

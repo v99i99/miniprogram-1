@@ -1,126 +1,138 @@
 <view class="page">
-  <view class="vehicle-hero">
-    <view class="hero-head">
-      <view class="status-main">
-        <view class="status-label">当前设备</view>
-        <view class="device-name">{{deviceName}}</view>
-        <view class="status-row">
-          <view class="{{statusDotClass}}"></view>
-          <text>{{connectedText}}</text>
-          <text class="rssi">RSSI {{lastRssi}} dBm</text>
-        </view>
+  <view class="hero">
+    <view class="topbar">
+      <view>
+        <view class="vehicle-title">{{vehicleTitle || copy.smartVehicle}}</view>
       </view>
-      <button class="connect-btn" bindtap="handleConnectTap">{{connectButtonText}}</button>
+      <button wx:if="{{savedDevices.length > 1}}" class="current-device-btn" bindtap="toggleCurrentDevicePanel">
+        <text>{{copy.switchDevice}}</text>
+      </button>
+    </view>
+
+    <view class="status-cluster">
+      <view class="status-pill">
+        <view class="status-line">
+          <view class="status-dot {{connected ? 'online' : ''}}"></view>
+          <text>{{connected ? copy.vehicleConnected : copy.vehicleDisconnected}}</text>
+        </view>
+        <view class="status-divider"></view>
+        <text>{{connected ? lastRssi : settings.rssiThreshold}} dBm</text>
+      </view>
+      <button class="connect-pill" bindtap="handleConnectTap">{{connected ? copy.disconnect : copy.connect}}</button>
     </view>
 
     <view class="{{carSceneClass}}">
-      <image class="vehicle-photo" src="/assets/vehicle/car.jpeg" mode="aspectFit"></image>
-      <view class="vehicle-vignette"></view>
+      <image class="vehicle-photo" src="/assets/vehicle/car.png" mode="aspectFit"></image>
+      <view class="vehicle-shadow"></view>
+      <view wx:if="{{keylessStatusType}}" class="vehicle-keyless-badge {{keylessStatusType}}">
+        <image src="{{keylessStatusType === 'unlock' ? '/assets/icons/unlock.svg' : '/assets/icons/lock.svg'}}" mode="aspectFit"></image>
+      </view>
       <view class="motion-overlay">
         <view class="speed-line line-one"></view>
         <view class="speed-line line-two"></view>
         <view class="speed-line line-three"></view>
       </view>
     </view>
+  </view>
 
-    <view class="vehicle-state">
-      <view>
-        <view class="state-label">车辆状态</view>
-        <view class="state-value">{{carStateText}}</view>
-      </view>
-      <view class="lock-state">{{lockStateText}}</view>
+  <view class="control-card">
+    <view class="quick-row">
+      <block wx:for="{{heroQuickButtons}}" wx:key="id">
+        <button class="quick-action {{activeCommandId === item.id ? 'is-busy' : ''}}" data-id="{{item.id}}" bindtap="sendButtonCommand">
+          <view class="quick-icon {{activeCommandId === item.id ? 'is-busy' : ''}}">
+            <image src="{{item.icon}}" mode="aspectFit"></image>
+          </view>
+          <text>{{activeCommandId === item.id ? '执行中...' : item.displayName}}</text>
+        </button>
+      </block>
+    </view>
+    <view wx:if="{{moreActionButtons.length}}" class="custom-row">
+      <block wx:for="{{moreActionButtons}}" wx:key="id">
+        <button class="custom-action {{activeCommandId === item.id ? 'is-busy' : ''}}" data-id="{{item.id}}" bindtap="sendButtonCommand">
+          <view class="custom-icon {{activeCommandId === item.id ? 'is-busy' : ''}}">
+            <image src="{{item.icon}}" mode="aspectFit"></image>
+          </view>
+          <text>{{activeCommandId === item.id ? '执行中...' : item.displayName}}</text>
+        </button>
+      </block>
     </view>
   </view>
 
-  <view class="section">
-    <view class="section-head">
-      <text class="section-title">快捷操作</text>
-      <button class="text-link-btn" bindtap="goSettings">按钮设置</button>
-    </view>
-    <view class="control-grid">
-      <block wx:for="{{fixedButtons}}" wx:key="id">
-        <button class="{{item.controlClass}}" data-id="{{item.id}}" bindtap="sendButtonCommand">
-          <view class="control-top">
-            <view class="{{item.iconBadgeClass}}">
-              <image wx:if="{{item.iconIsImage}}" src="{{item.icon}}" mode="aspectFit"></image>
-              <text wx:else>{{item.iconText}}</text>
-            </view>
-          </view>
-          <text class="button-name">{{item.name}}</text>
-        </button>
-      </block>
-      <block wx:for="{{actionButtons}}" wx:key="id">
-        <button class="{{item.controlClass}}" data-id="{{item.id}}" bindtap="sendButtonCommand">
-          <view class="control-top">
-            <view class="{{item.iconBadgeClass}}">
-              <image wx:if="{{item.iconIsImage}}" src="{{item.icon}}" mode="aspectFit"></image>
-              <text wx:else>{{item.iconText}}</text>
-            </view>
-          </view>
-          <text class="button-name">{{item.name}}</text>
-        </button>
-      </block>
-      <view wx:if="{{hasNoActionButtons}}" class="empty-actions">还没有自定义按钮，可在设置页添加按钮或导入按钮配置。</view>
-    </view>
-  </view>
-
-  <view class="section auth-section">
-    <view wx:if="{{canGenerateAuthCode}}" class="section-head">
-      <text class="section-title">临时授权码</text>
-      <text wx:if="{{canGenerateAuthCode}}" class="expire">有效至 {{authExpireText}}</text>
-    </view>
-    <view wx:if="{{canGenerateAuthCode}}" class="auth-note">授权码由管理员密码和中国标准时间计算；管理员密码不会分享给临时使用者。</view>
-    <view class="credential-line">当前凭证：{{credentialModeText}}</view>
-
-    <block wx:if="{{canGenerateAuthCode}}">
-      <view class="auth-code">{{authCodeText}}</view>
-      <view class="duration-row">
-        <text>有效时长</text>
-        <view class="duration-options">
-          <button wx:for="{{authDurationOptions}}" wx:key="value" class="duration-choice {{authDurationHours === item.value ? 'active' : ''}}" data-value="{{item.value}}" bindtap="updateAuthDuration">{{item.label}}</button>
+  <view class="feature-list">
+    <button class="feature-card" bindtap="goKeyless">
+      <view class="feature-icon mint-signal">
+        <view class="keyless-art">
+          <view class="phone-shell"></view>
+          <view class="phone-screen"></view>
+          <view class="signal-arc arc-one"></view>
+          <view class="signal-arc arc-two"></view>
+          <view class="signal-dot"></view>
         </view>
       </view>
-      <view class="auth-actions">
-        <button class="secondary-btn" bindtap="generateAuthCode">生成授权码</button>
-        <button class="secondary-btn" open-type="share" bindtap="shareAuthCode">分享授权码</button>
+      <view class="feature-copy">
+        <view class="feature-title">{{copy.keylessTitle}}</view>
+        <view class="feature-subtitle">{{copy.keylessSubtitle}}</view>
       </view>
-    </block>
+      <view class="feature-arrow">{{copy.arrow}}</view>
+    </button>
 
-    <view class="auth-activate">
-      <view class="auth-activate-head">
-        <text class="mini-title">填写授权码</text>
-        <text class="expire">{{activeAuthText}} / {{activeAuthExpireText}}</text>
+    <button class="feature-card" bindtap="goMembers">
+      <view class="feature-icon warm-user">
+        <view class="people-icon"></view>
       </view>
-      <view class="auth-input-row">
-        <input class="auth-input" value="{{inputAuthCode}}" maxlength="24" bindinput="updateInputAuthCode" placeholder="输入临时授权码" />
-        <button class="activate-btn" bindtap="activateAuthCode">激活</button>
+      <view class="feature-copy">
+        <view class="feature-title">{{copy.membersTitle}}</view>
+        <view class="feature-subtitle">{{copy.membersSubtitle}}</view>
       </view>
-      <button class="clear-auth-btn" bindtap="clearAuth">清除当前授权</button>
-    </view>
+      <view class="feature-arrow">{{copy.arrow}}</view>
+    </button>
+
+    <button class="feature-card" bindtap="goVehicleSettings">
+      <view class="feature-icon teal-setting">
+        <view class="device-manage-art">
+          <view class="device-card"></view>
+          <view class="device-chip"></view>
+          <view class="device-pin pin-left-top"></view>
+          <view class="device-pin pin-left-bottom"></view>
+          <view class="device-pin pin-right-top"></view>
+          <view class="device-pin pin-right-bottom"></view>
+          <view class="device-toggle"></view>
+        </view>
+      </view>
+      <view class="feature-copy">
+        <view class="feature-title">{{copy.vehicleManageTitle}}</view>
+        <view class="feature-subtitle">{{copy.vehicleManageSubtitle}}</view>
+      </view>
+      <view class="feature-arrow">{{copy.arrow}}</view>
+    </button>
   </view>
 
-  <view class="section compact">
-    <view class="section-title">最近状态</view>
-    <view class="log-text">{{commandLog}}</view>
+  <view class="status-card">
+    <view class="status-title">{{copy.recentStatus}}</view>
+    <view class="status-text">{{commandLog}}</view>
+    <view class="status-meta">
+      <text>{{deviceName}}</text>
+      <text>RSSI {{lastRssi}} dBm</text>
+    </view>
   </view>
 
   <view wx:if="{{showDevicePanel}}" class="panel-mask" bindtap="closeScanPanel">
     <view class="device-panel" catchtap="noop">
       <view class="panel-head">
         <view>
-          <view class="panel-title">选择智慧钥匙设备</view>
-          <view class="panel-subtitle">目标名称：{{targetNameText}}</view>
+          <view class="panel-title">{{copy.chooseDevice}}</view>
+          <view class="panel-subtitle">{{copy.targetName}}{{targetNameText}}</view>
         </view>
-        <button class="icon-btn" bindtap="closeScanPanel">×</button>
+        <button class="icon-btn" bindtap="closeScanPanel">x</button>
       </view>
 
       <view class="scan-toolbar">
         <text>{{scanningText}}</text>
-        <button class="small-btn" bindtap="refreshScan">重新扫描</button>
+        <button class="small-btn" bindtap="refreshScan">{{copy.refreshScan}}</button>
       </view>
 
       <scroll-view class="device-list" scroll-y>
-        <view wx:if="{{hasNoDevices}}" class="empty">暂未发现匹配设备</view>
+        <view wx:if="{{hasNoDevices}}" class="empty">{{copy.noDevices}}</view>
         <block wx:for="{{devices}}" wx:key="deviceId">
           <view class="device-item" data-index="{{index}}" bindtap="selectDevice">
             <view>
@@ -128,6 +140,30 @@
               <view class="device-id">{{item.deviceId}}</view>
             </view>
             <view class="device-rssi">{{item.rssi}} dBm</view>
+          </view>
+        </block>
+      </scroll-view>
+    </view>
+  </view>
+
+  <view wx:if="{{showDeviceSwitch}}" class="panel-mask" bindtap="closeCurrentDevicePanel">
+    <view class="device-panel" catchtap="noop">
+      <view class="panel-head">
+        <view>
+          <view class="panel-title">{{copy.switchDevice}}</view>
+          <view class="panel-subtitle">{{copy.currentDevice}}：{{vehicleTitle}}</view>
+        </view>
+        <button class="icon-btn" bindtap="closeCurrentDevicePanel">x</button>
+      </view>
+
+      <scroll-view class="device-list" scroll-y>
+        <block wx:for="{{savedDevices}}" wx:key="deviceId">
+          <view class="device-item" data-device-id="{{item.deviceId}}" bindtap="switchCurrentDevice">
+            <view>
+              <view class="device-item-name">{{item.vehicleName || '未命名设备'}}</view>
+              <view class="device-id">{{item.targetDeviceMac}}</view>
+            </view>
+            <view class="device-rssi">{{item.deviceId === settings.deviceId ? '当前' : copy.arrow}}</view>
           </view>
         </block>
       </scroll-view>

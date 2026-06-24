@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <path d="M20 28v-8c0-8 5-14 12-14s12 6 12 14v8" stroke="#f2f2f2" stroke-width="4" stroke-linecap="round"/>
-  <rect x="13" y="28" width="38" height="28" rx="4" stroke="#f2f2f2" stroke-width="4"/>
-  <circle cx="32" cy="40" r="4" fill="#f2f2f2"/>
-  <path d="M32 44v6" stroke="#f2f2f2" stroke-width="4" stroke-linecap="round"/>
+  <defs><linearGradient id="g" x1="13" y1="8" x2="52" y2="57" gradientUnits="userSpaceOnUse"><stop stop-color="#7B8798"/><stop offset="1" stop-color="#202936"/></linearGradient></defs>
+  <path d="M20 29v-8c0-8 5-14 12-14s12 6 12 14v8" stroke="#202936" stroke-width="5" stroke-linecap="round"/>
+  <rect x="12" y="28" width="40" height="28" rx="8" fill="url(#g)"/>
+  <path d="M22 27v-6c0-6.5 4.1-11 10-11s10 4.5 10 11v6" stroke="#D7DEE8" stroke-width="2.5" stroke-linecap="round" opacity=".8"/>
+  <circle cx="32" cy="40" r="4.5" fill="#FFFFFF"/>
+  <path d="M32 44v7" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
 </svg>

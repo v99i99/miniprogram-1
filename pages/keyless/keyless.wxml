@@ -1,0 +1,79 @@
+<view class="page">
+  <button class="back-btn" bindtap="goBack">{{copy.backArrow}}</button>
+  <view class="hero-art">
+    <view class="orb"></view>
+    <view class="lock-art">
+      <view class="lock-shackle"></view>
+      <view class="lock-body"></view>
+      <view class="lock-ring"></view>
+    </view>
+  </view>
+  <view class="page-title">{{copy.title}}</view>
+
+  <view class="glass-card">
+    <view class="card-head">
+      <image src="/assets/icons/unlock.svg" mode="aspectFit"></image>
+      <text>{{copy.cardTitle}}</text>
+    </view>
+    <view class="desc">{{copy.deviceLabel}}：{{settings.vehicleName || '未命名设备'}}</view>
+    <view class="desc">{{copy.desc}}</view>
+
+    <view class="setting-row">
+      <text>{{copy.switchLabel}}</text>
+      <switch checked="{{unlockEnabled}}" color="#10a88d" bindchange="toggleUnlock" />
+    </view>
+
+    <view class="divider"></view>
+
+    <view class="section-title">{{copy.awayActionTitle}}</view>
+    <view class="mini-option-grid">
+      <view class="mini-option-card">
+        <view>
+          <view class="mini-option-title">{{copy.autoLockLabel}}</view>
+          <view class="mini-option-desc">离开后自动锁车</view>
+        </view>
+        <switch checked="{{autoLockEnabled}}" color="#1677e8" bindchange="toggleAutoLock" />
+      </view>
+      <view class="mini-option-card">
+        <view>
+          <view class="mini-option-title">{{copy.powerOffLabel}}</view>
+          <view class="mini-option-desc">离开后自动断电</view>
+        </view>
+        <switch checked="{{keylessPowerOffEnabled}}" color="#20232a" bindchange="toggleKeylessPowerOff" />
+      </view>
+    </view>
+
+    <view class="section-title signal-section-title">{{copy.distanceTitle}}</view>
+    <view class="slider-wrap">
+      <view class="slider-shell">
+        <slider min="-85" max="-45" step="1" value="{{rssiThreshold}}" activeColor="#58d6a1" backgroundColor="#e6e9ee" block-size="28" bindchange="changeDistance" />
+      </view>
+      <view class="slider-marker-track">
+        <view class="slider-marker" style="{{unlockMarkerStyle}}"></view>
+        <view class="slider-marker" style="{{centerMarkerStyle}}"></view>
+        <view class="slider-marker" style="{{lockMarkerStyle}}"></view>
+      </view>
+      <view class="threshold-layout">
+        <view class="threshold-stack-card">
+          <view class="threshold-stack-item">
+            <text class="compact-line"><text class="compact-label">{{copy.unlockThresholdLabel}}</text><text class="compact-value">{{unlockThresholdText}}</text></text>
+          </view>
+          <view class="threshold-stack-divider"></view>
+          <view class="threshold-stack-item">
+            <text class="compact-line"><text class="compact-label">{{copy.lockThresholdLabel}}</text><text class="compact-value">{{lockThresholdText}}</text></text>
+          </view>
+        </view>
+        <view class="distance-card">
+          <text class="compact-label">{{copy.estimateLabel}}</text>
+          <text class="compact-distance">{{distanceEstimateText}}</text>
+        </view>
+      </view>
+      <view class="slider-labels">
+        <text>{{copy.near}}</text>
+        <text>{{copy.medium}}</text>
+        <text>{{copy.far}}</text>
+      </view>
+      <button class="sync-btn" loading="{{syncing}}" bindtap="syncToDevice">{{copy.applyConfig}}</button>
+    </view>
+  </view>
+</view>

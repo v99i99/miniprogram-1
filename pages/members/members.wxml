@@ -1,0 +1,63 @@
+<view class="page">
+  <button class="back-btn" bindtap="goBack">{{copy.backArrow}}</button>
+  <view class="hero-art">
+    <view class="orb"></view>
+    <view class="scooter-art">
+      <view class="handle"></view>
+      <view class="body"></view>
+      <view class="wheel left"></view>
+      <view class="wheel right"></view>
+    </view>
+  </view>
+  <view class="page-title">{{copy.title}}</view>
+
+  <view class="glass-card owner-card">
+    <view class="card-head">
+      <view class="people-icon"></view>
+      <text>{{copy.ownerPanel}}</text>
+    </view>
+
+    <view wx:if="{{members.length}}" class="member-list">
+      <block wx:for="{{members}}" wx:key="id">
+        <view class="member-item">
+          <view class="member-info">
+            <view class="member-top">
+              <view>
+                <view class="member-name">{{item.name}}</view>
+                <view class="member-phone">{{item.durationText}}</view>
+              </view>
+              <text class="{{item.statusClass}}">{{item.statusText}}</text>
+            </view>
+            <view class="member-meta">
+              <text>{{copy.shareCode}}{{item.shareCode || '--'}}</text>
+              <text>{{copy.useTime}}{{item.durationText}}</text>
+              <text>{{copy.expiresAt}}{{item.expiresText}}</text>
+            </view>
+          </view>
+          <button wx:if="{{item.canShare}}" class="share-member" open-type="share" data-id="{{item.id}}">{{copy.sendInvite}}</button>
+          <button class="delete-member" data-id="{{item.id}}" data-type="{{item.shareType}}" data-name="{{item.name}}" bindtap="deleteMember">{{copy.delete}}</button>
+        </view>
+      </block>
+    </view>
+
+    <view wx:else class="empty-member">{{copy.empty}}</view>
+    <button class="add-member" bindtap="openAddDialog">+ {{copy.addMember}}</button>
+  </view>
+
+  <view wx:if="{{showDialog}}" class="modal-mask" bindtap="closeAddDialog">
+    <view class="dialog" catchtap="noop">
+      <view class="dialog-title">{{copy.addMember}}</view>
+      <input class="field" value="{{form.name}}" data-field="name" bindinput="updateForm" placeholder="{{copy.namePlaceholder}}" />
+      <view class="field-label">{{copy.useTimeTitle}}</view>
+      <view class="duration-row">
+        <block wx:for="{{durationOptions}}" wx:key="value">
+          <button class="duration-chip {{form.hours === item.value ? 'selected' : ''}}" data-days="{{item.value}}" bindtap="chooseDuration">{{item.label}}</button>
+        </block>
+      </view>
+      <view class="dialog-actions">
+        <button class="cancel" bindtap="closeAddDialog">{{copy.cancel}}</button>
+        <button class="confirm" bindtap="addMember">{{copy.ok}}</button>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,158 @@
+<view class="page">
+  <view class="header">
+    <view>
+      <view class="title">{{copy.title}}</view>
+      <view class="subtitle">{{copy.subtitle}}</view>
+    </view>
+  </view>
+
+  <view wx:if="{{bindingStep === 'idle'}}" class="section add-section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.addVehicle}}</view>
+        <view class="section-desc">{{copy.bindDesc}}</view>
+      </view>
+    </view>
+    <button class="bind-btn" bindtap="startAddVehicle">{{copy.addVehicle}}</button>
+  </view>
+
+  <view wx:if="{{bindingStep === 'scan'}}" class="section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.scanTitle}}</view>
+      </view>
+      <button class="mini-btn" bindtap="cancelBinding">{{copy.cancel}}</button>
+    </view>
+    <view wx:if="{{!devices.length}}" class="empty">{{copy.emptyDevice}}</view>
+    <block wx:for="{{devices}}" wx:key="deviceId">
+      <button class="device-item" data-index="{{index}}" bindtap="selectDevice">
+        <view>
+          <view class="vehicle-name">{{item.name}}</view>
+          <view class="vehicle-id">{{item.deviceId}}</view>
+        </view>
+        <view class="rssi">{{item.rssi}} dBm</view>
+      </button>
+    </block>
+  </view>
+
+  <view wx:if="{{bindingStep === 'form'}}" class="section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.bindTitle}}</view>
+        <view class="section-desc">{{copy.bindDesc}}</view>
+      </view>
+      <button class="mini-btn" bindtap="cancelBinding">{{copy.cancel}}</button>
+    </view>
+    <view class="vehicle-item pending">
+      <view class="vehicle-main">
+        <view>
+          <view class="vehicle-name">{{copy.pendingDevice}}</view>
+          <view class="vehicle-id">{{selectedDevice.name}} / {{selectedDevice.deviceId}}</view>
+        </view>
+      </view>
+    </view>
+    <input class="form-input" value="{{vehicleForm.name}}" data-field="name" bindinput="updateVehicleForm" placeholder="{{copy.vehicleNamePlaceholder}}" />
+    <input class="form-input mono" value="{{vehicleForm.password}}" data-field="password" password bindinput="updateVehicleForm" placeholder="{{copy.passwordPlaceholder}}" />
+    <button class="bind-btn" bindtap="bindVehicle">{{copy.bindButton}}</button>
+  </view>
+
+  <view wx:if="{{isBound}}" class="section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.customTitle}}</view>
+        <view class="section-desc">{{copy.customDesc}}</view>
+      </view>
+    </view>
+    <view class="preset-list">
+      <block wx:for="{{presets}}" wx:key="id">
+        <button class="preset-item {{item.selected ? 'selected' : ''}}" data-id="{{item.id}}" bindtap="togglePreset">
+          <view class="preset-left">
+            <view class="preset-icon"><image src="{{item.icon}}" mode="aspectFit"></image></view>
+            <text>{{item.name}}</text>
+          </view>
+          <view class="check">{{item.selected ? copy.remove : copy.add}}</view>
+        </button>
+      </block>
+    </view>
+  </view>
+
+  <view wx:if="{{isBound}}" class="section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.boundTitle}}</view>
+        <view class="section-desc">{{copy.boundDesc}}</view>
+      </view>
+    </view>
+    <block wx:for="{{savedDevices}}" wx:key="deviceId">
+      <view class="vehicle-item {{item.deviceId === settings.deviceId ? 'active' : ''}}">
+        <view class="vehicle-main">
+          <view>
+            <view class="vehicle-name">{{item.vehicleName || '未命名设备'}}</view>
+            <view class="vehicle-id">{{item.targetDeviceMac}}</view>
+          </view>
+          <view class="role">{{item.deviceId === settings.deviceId ? copy.usingNow : copy.useNow}}</view>
+        </view>
+        <button wx:if="{{item.deviceId !== settings.deviceId}}" class="bind-btn" data-device-id="{{item.deviceId}}" bindtap="useSavedDevice">{{copy.useNow}}</button>
+        <button class="danger-btn" data-device-id="{{item.deviceId}}" bindtap="unbindVehicle">{{copy.unbind}}</button>
+      </view>
+    </block>
+  </view>
+
+  <view wx:if="{{isBound && connected}}" class="section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.debugTitle}}</view>
+        <view class="section-desc">{{copy.debugDesc}}</view>
+      </view>
+    </view>
+    <view class="ota-actions">
+      <button class="secondary-btn" loading="{{debugBusy}}" data-command="DEBUG_ON" bindtap="sendDebugCommand">{{copy.openDebug}}</button>
+      <button class="primary-btn" loading="{{debugBusy}}" data-command="DEBUG_OFF" bindtap="sendDebugCommand">{{copy.closeDebug}}</button>
+    </view>
+  </view>
+
+  <view wx:if="{{isBound && connected && deviceInfo}}" class="section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.versionTitle}}</view>
+        <view class="section-desc">{{deviceInfo.hardwareModel || '智慧钥匙设备'}}</view>
+      </view>
+    </view>
+    <view class="vehicle-item pending">
+      <view class="vehicle-main">
+        <view>
+          <view class="vehicle-name">固件版本</view>
+          <view class="vehicle-id">{{deviceInfo.firmwareVersion || '--'}}</view>
+        </view>
+      </view>
+    </view>
+    <view class="vehicle-item pending">
+      <view class="vehicle-main">
+        <view>
+          <view class="vehicle-name">构建时间</view>
+          <view class="vehicle-id">{{deviceInfo.buildStamp || '--'}}</view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="section">
+    <view class="section-head">
+      <view>
+        <view class="section-title">{{copy.otaTitle}}</view>
+        <view class="section-desc">{{copy.otaDesc}}</view>
+      </view>
+    </view>
+    <view class="ota-card">
+      <view class="ota-icon">智慧钥匙</view>
+      <view class="ota-info">
+        <view class="ota-title">{{copy.otaCardTitle}}</view>
+        <view class="ota-status">{{otaStatus}}</view>
+      </view>
+    </view>
+    <view class="ota-actions">
+      <button class="secondary-btn" bindtap="chooseOtaFile">{{copy.chooseBin}}</button>
+      <button class="primary-btn" bindtap="startOta">{{copy.startOta}}</button>
+    </view>
+  </view>
+</view>
